@@ -1,0 +1,19 @@
+#!/bin/bash
+# LoxBerry daemon autostart script
+# Called by LoxBerry on system boot
+# LBHOMEDIR is set by the LoxBerry environment
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PLUGIN_NAME="$(basename "$SCRIPT_DIR")"
+
+if [ -z "$LBHOMEDIR" ]; then
+    # Derive LBHOMEDIR from script path:
+    # Script is at LBHOMEDIR/system/daemons/plugins/PLUGINNAME/daemon
+    LBHOMEDIR="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
+fi
+
+DAEMON_CTRL="$LBHOMEDIR/bin/plugins/$PLUGIN_NAME/daemon_control.sh"
+
+if [ -x "$DAEMON_CTRL" ]; then
+    exec "$DAEMON_CTRL" start
+fi

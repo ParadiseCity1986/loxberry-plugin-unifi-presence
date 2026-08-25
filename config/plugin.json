@@ -1,0 +1,15 @@
+{
+  "unifi_host": "192.168.1.1",
+  "unifi_port": 443,
+  "unifi_user": "",
+  "unifi_password": "",
+  "unifi_site": "default",
+  "unifi_type": "auto",
+  "ssl_verify": false,
+  "poll_interval": 10,
+  "absence_timeout": 120,
+  "mqtt_enabled": true,
+  "mqtt_topic_prefix": "unifi-presence",
+  "mqtt_retain": true,
+  "tracked_devices": []
+}
