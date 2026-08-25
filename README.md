@@ -102,9 +102,9 @@ Das Plugin sendet Status-Updates automatisch an das konfigurierte Topic-Präfix 
 | :--- | :--- | :--- |
 | `unifi-presence/status` | `online` / `offline` | Status des Plugin-Daemons (LWT) |
 | `unifi-presence/<Gerätename>/presence` | `1` / `0` | **Anwesenheit (1 = da, 0 = abwesend)** |
-| `unifi-presence/<Gerätename>/ap` | `[Büro] U6-Mesh` | Klarname des verbundenen Access Points |
-| `unifi-presence/<Gerätename>/ap_mac` | `78:45:58:9f:22:68` | MAC-Adresse des Access Points |
-| `unifi-presence/<Gerätename>/ip` | `192.168.0.115` | Aktuelle IP-Adresse des Geräts |
+| `unifi-presence/<Gerätename>/ap` | `AP-Wohnzimmer` | Klarname des verbundenen Access Points |
+| `unifi-presence/<Gerätename>/ap_mac` | `aa:bb:cc:11:22:33` | MAC-Adresse des Access Points |
+| `unifi-presence/<Gerätename>/ip` | `192.168.1.50` | Aktuelle IP-Adresse des Geräts |
 | `unifi-presence/<Gerätename>/rssi` | `-52` | WLAN-Signalstärke in dBm |
 | `unifi-presence/<Gerätename>/experience` | `99%` | UniFi Verbindungsqualität / Score |
 | `unifi-presence/<Gerätename>/ssid` | `MeinHeimWLAN` | Verbundenes WLAN-Netzwerk (SSID) |
@@ -113,8 +113,8 @@ Das Plugin sendet Status-Updates automatisch an das konfigurierte Topic-Präfix 
 | `unifi-presence/<Gerätename>/technology` | `WiFi 6 (802.11ax)`| WLAN-Standard / Protokoll |
 | `unifi-presence/<Gerätename>/channel` | `56 (5 GHz)` | WLAN-Kanal & Frequenzband |
 | `unifi-presence/<Gerätename>/vendor` | `Google, Inc.` | Hersteller (OUI) |
-| `unifi-presence/<Gerätename>/last_seen` | `2026-08-25 08:00:00` | Datum & Uhrzeit des letzten Kontakts |
-| `unifi-presence/<Gerätename>/last_seen_epoch`| `1787637600` | Unix-Timestamp des letzten Kontakts |
+| `unifi-presence/<Gerätename>/last_seen` | `2026-08-25 12:00:00` | Datum & Uhrzeit des letzten Kontakts |
+| `unifi-presence/<Gerätename>/last_seen_epoch`| `1724572800` | Unix-Timestamp des letzten Kontakts |
 | `unifi-presence/<Gerätename>/json` | `{"presence": 1, ...}` | Vollständiges JSON-Objekt aller Werte |
 
 ---
