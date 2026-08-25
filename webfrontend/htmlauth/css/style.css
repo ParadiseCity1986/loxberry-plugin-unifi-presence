@@ -1,0 +1,29 @@
+/* Custom CSS for UniFi Presence */
+.nav-tabs { margin-bottom: 20px; }
+.badge-online { background-color: #28a745; color: white; padding: 3px 8px; border-radius: 10px; font-size: 11px; font-weight: bold; display: inline-block; }
+.badge-offline { background-color: #6c757d; color: white; padding: 3px 8px; border-radius: 10px; font-size: 11px; font-weight: bold; display: inline-block; }
+.badge-unknown { background-color: #ffc107; color: black; padding: 3px 8px; border-radius: 10px; font-size: 11px; font-weight: bold; display: inline-block; }
+.device-table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+.device-table th, .device-table td { padding: 8px 10px; border-bottom: 1px solid #ddd; text-align: left; }
+.device-table tr:nth-child(even) { background-color: #f9f9f9; }
+.device-table tr:hover { background-color: #f1f5f9; }
+.rssi-bar { height: 10px; border-radius: 5px; background: linear-gradient(to right, red, green); width: 100px; }
+.card { border: 1px solid #ddd; border-radius: 5px; padding: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 20px; }
+.spinner { border: 4px solid #f3f3f3; border-top: 4px solid #3498db; border-radius: 50%; width: 30px; height: 30px; animation: spin 1s linear infinite; display: none; }
+@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+.toast-notification { position: fixed; top: 20px; right: 20px; padding: 15px; border-radius: 5px; color: white; z-index: 9999; display: none; }
+.toast-success { background-color: #28a745; }
+.toast-error { background-color: #dc3545; }
+.btn-group { display: flex; gap: 10px; }
+
+/* Filter & Discovery Controls */
+.filter-bar { display: flex; flex-wrap: wrap; gap: 15px; align-items: center; background: #f8f9fa; padding: 12px; border-radius: 6px; margin: 12px 0; border: 1px solid #e2e8f0; }
+.filter-group { display: flex; align-items: center; gap: 6px; }
+.filter-input { padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 13px; }
+.sortable-th { cursor: pointer; user-select: none; white-space: nowrap; }
+.sortable-th:hover { background-color: #e2e8f0; }
+.sort-icon { display: inline-block; margin-left: 4px; font-size: 11px; opacity: 0.6; }
+.sortable-th.sorted-asc .sort-icon { opacity: 1; color: #0284c7; }
+.sortable-th.sorted-desc .sort-icon { opacity: 1; color: #0284c7; }
+.count-badge { background: #0284c7; color: white; border-radius: 12px; padding: 2px 8px; font-size: 12px; margin-left: 8px; }
+
