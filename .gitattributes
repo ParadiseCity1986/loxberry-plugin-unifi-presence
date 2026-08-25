@@ -1,0 +1,9 @@
+# Force LF line endings for all text files (critical for LoxBerry Linux scripts)
+* text eol=lf
+
+# Binary files
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.zip binary
+*.ico binary
