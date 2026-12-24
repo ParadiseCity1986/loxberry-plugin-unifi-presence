@@ -176,6 +176,8 @@ function updateStatus() {
                 devices.forEach(function(dev) {
                     let stateCircle = dev.state === 'present' 
                         ? '<span class="badge-online">● Present</span>' 
+                        : dev.state === 'unknown'
+                        ? '<span class="badge-unknown">? Unknown</span>'
                         : '<span class="badge-offline">○ Absent</span>';
                     
                     let signalBar = '';
