@@ -90,27 +90,36 @@ class MQTTPublisher:
             self.client.username_pw_set(self.user, self.password)
 
     def connect(self) -> bool:
-        """Connect to the MQTT broker."""
-        if self.connected:
-            return True
+        """Connect to the MQTT broker. After the first call paho-mqtt connects again by itself.
+
+        Never call reconnect() here: it takes away the socket that the thread of paho-mqtt is just
+        using. The thread can end with an error then, and there is no connection until a restart.
+        """
+        if self._loop_started:
+            return self.connected
 
         self.logger.info(f"Connecting to MQTT Broker at {self.host}:{self.port}...")
-        
+
         # Set Last Will and Testament
         lwt_topic = f"{self.prefix}/status"
         self.client.will_set(lwt_topic, "offline", qos=1, retain=True)
-        
+
         try:
-            if not self._loop_started:
-                self.client.connect(self.host, self.port, 60)
-                self.client.loop_start()
-                self._loop_started = True
-            else:
-                self.client.reconnect()
-            return True
+            self.client.reconnect_delay_set(1, 10)
+            self.client.connect_async(self.host, self.port, 60)
+            self.client.loop_start()
+            self._loop_started = True
         except Exception as e:
             self.logger.error(f"Failed to connect to MQTT broker: {e}")
             return False
+
+        # The answer of the broker comes in the other thread. Without waiting the first values are not sent
+        end_time = time.time() + 2
+        while not self.connected and time.time() < end_time:
+            time.sleep(0.05)
+        if not self.connected:
+            self.logger.error("No connection to the MQTT broker yet, trying again in the background")
+        return self.connected
 
     def disconnect(self) -> None:
         """Disconnect cleanly from the MQTT broker."""
