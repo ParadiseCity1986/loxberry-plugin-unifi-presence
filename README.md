@@ -101,6 +101,9 @@ Das Plugin sendet Status-Updates automatisch an das konfigurierte Topic-Präfix 
 | MQTT-Topic | Typ / Beispiel | Beschreibung |
 | :--- | :--- | :--- |
 | `unifi-presence/status` | `online` / `offline` | Status des Plugin-Daemons (LWT) |
+| `unifi-presence/controller` | `1` / `0` | UniFi Controller erreichbar (bei `0` sind die Werte veraltet) |
+| `unifi-presence/anyone` | `1` / `0` | Mindestens ein überwachtes Gerät ist da |
+| `unifi-presence/count` | `2` | Anzahl der anwesenden Geräte (Aliase) |
 | `unifi-presence/<Gerätename>/presence` | `1` / `0` | **Anwesenheit (1 = da, 0 = abwesend)** |
 | `unifi-presence/<Gerätename>/ap` | `AP-Wohnzimmer` | Klarname des verbundenen Access Points |
 | `unifi-presence/<Gerätename>/ap_mac` | `aa:bb:cc:11:22:33` | MAC-Adresse des Access Points |

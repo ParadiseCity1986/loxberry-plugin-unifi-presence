@@ -8,8 +8,9 @@ from typing import Dict, Any, Optional
 class MQTTPublisher:
     """MQTT publishing module for LoxBerry."""
     
-    def __init__(self, prefix: str):
+    def __init__(self, prefix: str, retain: bool = True):
         self.prefix = prefix
+        self.retain = retain
         self.logger = logging.getLogger('MQTTPublisher')
         
         # Unique client id per process
@@ -21,6 +22,7 @@ class MQTTPublisher:
         self.client.on_disconnect = self._on_disconnect
         
         self.connected = False
+        self.connections = 0     # number of connects, to notice a reconnect
         self._loop_started = False
         
         # Configuration
@@ -114,9 +116,15 @@ class MQTTPublisher:
         if self._loop_started:
             self.logger.info("Disconnecting from MQTT broker...")
             # Publish offline before clean disconnect
-            self.publish_status("offline")
-            self.client.loop_stop()
+            info = self.publish_status("offline")
+            try:
+                # Without waiting the message is lost, and a clean disconnect does not trigger the last will
+                if info and self.connected:
+                    info.wait_for_publish(timeout=2)
+            except (ValueError, RuntimeError) as e:
+                self.logger.debug(f"Could not wait for the last message: {e}")
             self.client.disconnect()
+            self.client.loop_stop()
             self._loop_started = False
             self.connected = False
 
@@ -124,6 +132,7 @@ class MQTTPublisher:
         """Callback when connected to broker."""
         if rc == 0:
             self.connected = True
+            self.connections += 1
             self.logger.info("Successfully connected to MQTT broker")
             self.publish_status("online")
         else:
@@ -135,16 +144,25 @@ class MQTTPublisher:
         if rc != 0:
             self.logger.warning(f"Unexpected MQTT disconnection (code {rc}), will auto-reconnect")
 
-    def publish_status(self, status: str) -> None:
+    def publish_status(self, status: str) -> Any:
         """Publish daemon status ('online' or 'offline')."""
         topic = f"{self.prefix}/status"
-        self._publish(topic, status, retain=True)
+        return self._publish(topic, status, retain=True)
+
+    def publish_summary(self, name: str, value: Any) -> None:
+        """Publish a value for the whole house, e.g. 'anyone', 'count' or 'controller'."""
+        self._publish(f"{self.prefix}/{name}", str(value), retain=self.retain)
+
+    def clear_summary(self) -> None:
+        """Remove the values for the whole house from the broker."""
+        for name in ("anyone", "count", "controller"):
+            self._publish(f"{self.prefix}/{name}", "", retain=True)
 
     def publish_presence(self, device_name: str, is_present: bool) -> None:
         """Publish presence state for a device (1=present, 0=absent)."""
         topic = f"{self.prefix}/{device_name}/presence"
         val = "1" if is_present else "0"
-        self._publish(topic, val, retain=True)
+        self._publish(topic, val, retain=self.retain)
 
     def publish_device_details(self, device_name: str, details: Dict[str, Any]) -> None:
         """Publish individual detail topics and a combined JSON topic."""
@@ -153,26 +171,29 @@ class MQTTPublisher:
         # Publish all individual topics
         for key, val in details.items():
             if val is not None:
-                self._publish(f"{base_topic}/{key}", str(val), retain=True)
+                self._publish(f"{base_topic}/{key}", str(val), retain=self.retain)
                 
         # Publish JSON topic with UTF-8 support
         json_payload = json.dumps(details, ensure_ascii=False)
-        self._publish(f"{base_topic}/json", json_payload, retain=True)
+        self._publish(f"{base_topic}/json", json_payload, retain=self.retain)
 
     def clear_device(self, device_name: str) -> None:
         """Clear all retained messages for a device by sending empty payloads."""
         base_topic = f"{self.prefix}/{device_name}"
         topics = [
             f"{base_topic}/presence",
+            f"{base_topic}/mac",
             f"{base_topic}/ip",
             f"{base_topic}/rssi",
             f"{base_topic}/ssid",
             f"{base_topic}/ap",
             f"{base_topic}/ap_mac",
             f"{base_topic}/last_seen",
+            f"{base_topic}/last_seen_epoch",
             f"{base_topic}/uptime",
             f"{base_topic}/uptime_formatted",
             f"{base_topic}/vendor",
+            f"{base_topic}/network",
             f"{base_topic}/technology",
             f"{base_topic}/channel",
             f"{base_topic}/experience",
@@ -184,7 +205,7 @@ class MQTTPublisher:
         for topic in topics:
             self._publish(topic, "", retain=True)
             
-    def _publish(self, topic: str, payload: str, retain: bool = False, qos: int = 1) -> None:
+    def _publish(self, topic: str, payload: str, retain: bool = False, qos: int = 1) -> Any:
         """Internal helper to publish a message."""
         if not self.connected:
             self.logger.debug(f"Not connected to MQTT, buffering/dropping message for {topic}")
@@ -192,7 +213,8 @@ class MQTTPublisher:
             # but we just rely on standard Paho behavior here.
             
         try:
-            self.client.publish(topic, payload, qos=qos, retain=retain)
+            info = self.client.publish(topic, payload, qos=qos, retain=retain)
             self.logger.debug(f"Published to {topic}: {payload}")
+            return info
         except Exception as e:
             self.logger.error(f"Failed to publish to {topic}: {e}")

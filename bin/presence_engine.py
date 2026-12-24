@@ -18,6 +18,9 @@ class PresenceEngine:
         # Thread safety lock
         self.lock = threading.Lock()
         
+        # True if the controller was not reachable since the last update
+        self.interrupted = False
+
         # State tracking: normalized_mac -> state_dict
         self.mac_states: Dict[str, Dict[str, Any]] = {}
         # Alias aggregate states: alias -> aggregate_dict
@@ -35,6 +38,10 @@ class PresenceEngine:
         with self.lock:
             self.absence_timeout = timeout
             
+    def interrupt(self) -> None:
+        """The controller could not be asked, so nobody knows who has left in the meantime."""
+        self.interrupted = True
+
     def update(self, tracked_devices: List[Dict[str, Any]], active_clients: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """
         Update state based on current active clients and tracked devices configuration.
@@ -43,6 +50,10 @@ class PresenceEngine:
         """
         changes = []
         now = int(time.time())
+        
+        # Nobody was watching for a while: every device gets the full timeout again
+        outage = self.interrupted
+        self.interrupted = False
         
         # Create quick lookup for active clients by normalized MAC
         active_map = {self._norm_mac(c.get('mac', '')): c for c in active_clients if c.get('mac')}
@@ -73,8 +84,10 @@ class PresenceEngine:
                     self.mac_states[mac] = {
                         'alias': alias,
                         'mac': raw_mac or mac,
-                        'current_state': 'absent',
+                        # Not absent yet: after a restart the phone may just be sleeping
+                        'current_state': 'unknown',
                         'last_seen_time': 0,
+                        'waiting_since': now,
                         'state_changed_at': now,
                         'last_details': {}
                     }
@@ -87,7 +100,8 @@ class PresenceEngine:
                 
                 if is_currently_active:
                     client_info = active_map[mac]
-                    mac_state['last_seen_time'] = client_info.get('last_seen_epoch') or now
+                    mac_state['last_seen_time'] = min(client_info.get('last_seen_epoch') or now, now)
+                    mac_state['waiting_since'] = mac_state['last_seen_time']
                     mac_state['current_state'] = 'present'
                     mac_state['last_details'] = {
                         'mac': raw_mac or mac,
@@ -110,9 +124,10 @@ class PresenceEngine:
                     }
                 else:
                     # Debounce check for this MAC
-                    if mac_state['current_state'] == 'present':
-                        time_since_last_seen = now - mac_state['last_seen_time']
-                        if time_since_last_seen >= self.absence_timeout:
+                    if mac_state['current_state'] != 'absent':
+                        if outage:
+                            mac_state['waiting_since'] = now
+                        if now - mac_state['waiting_since'] >= self.absence_timeout:
                             mac_state['current_state'] = 'absent'
 
             # 2. Clean up removed MACs
@@ -126,7 +141,13 @@ class PresenceEngine:
                 all_mac_states = [self.mac_states[item['mac']] for item in mac_list if item['mac'] in self.mac_states]
                 
                 alias_is_present = len(active_mac_states) > 0
-                new_state = 'present' if alias_is_present else 'absent'
+                if alias_is_present:
+                    new_state = 'present'
+                elif all(s['current_state'] == 'absent' for s in all_mac_states):
+                    new_state = 'absent'
+                else:
+                    # Not decided yet, keep the last known state
+                    new_state = self.alias_states.get(alias, {}).get('current_state', 'unknown')
                 
                 # Choose best details for this alias
                 best_details = {}
