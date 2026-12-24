@@ -1,12 +1,12 @@
 #!/bin/bash
 # postroot.sh - Runs as ROOT after installation
+# Normally the package is installed already, see dpkg/apt
 # Install Python MQTT library that the daemon needs
 
-LBHOMEDIR=$2
-PLUGINNAME=$3
-
-echo "<INFO> Installing python3-paho-mqtt..."
-apt-get install -y python3-paho-mqtt 2>&1 | tail -3
+if ! python3 -c "import paho.mqtt.client" 2>/dev/null; then
+    echo "<INFO> Installing python3-paho-mqtt..."
+    apt-get install -y python3-paho-mqtt 2>&1 | tail -3
+fi
 
 # Verify installation
 if python3 -c "import paho.mqtt.client" 2>/dev/null; then

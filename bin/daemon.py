@@ -132,6 +132,103 @@ def remove_pid(data_dir: str) -> None:
     except Exception as e:
         logging.getLogger('Daemon').error(f"Failed to remove PID file: {e}")
 
+# A change of these settings needs a new connection
+UNIFI_KEYS = ('unifi_host', 'unifi_port', 'unifi_user', 'unifi_password', 'unifi_site', 'ssl_verify')
+MQTT_KEYS = ('mqtt_enabled', 'mqtt_topic_prefix', 'mqtt_retain', 'mqtt_host', 'mqtt_port', 'mqtt_user', 'mqtt_password')
+MIN_POLL_INTERVAL = 5
+
+def differs(old: Dict[str, Any], new: Dict[str, Any], keys) -> bool:
+    return any(old.get(key) != new.get(key) for key in keys)
+
+def number(value: Any, default: int, minimum: int) -> int:
+    """Setting as number, never below the minimum (0 would query the controller without a pause)."""
+    try:
+        return max(int(value), minimum)
+    except (TypeError, ValueError):
+        return default
+
+def create_unifi(config: Dict[str, Any]) -> UniFiAPI:
+    return UniFiAPI(
+        host=config.get('unifi_host', '192.168.1.1'),
+        port=config.get('unifi_port', 443),
+        username=config.get('unifi_user', ''),
+        password=config.get('unifi_password', ''),
+        site=config.get('unifi_site', 'default'),
+        verify_ssl=config.get('ssl_verify', False)
+    )
+
+def create_mqtt(config: Dict[str, Any]) -> MQTTPublisher:
+    mqtt_pub = MQTTPublisher(prefix=config.get('mqtt_topic_prefix') or 'unifi-presence',
+                             retain=config.get('mqtt_retain', True))
+    mqtt_pub.configure(
+        manual_host=config.get('mqtt_host', ''),
+        manual_port=config.get('mqtt_port', 0),
+        manual_user=config.get('mqtt_user', ''),
+        manual_password=config.get('mqtt_password', '')
+    )
+    return mqtt_pub
+
+class StatePublisher:
+    """Sends the states to MQTT and remembers what the broker already knows."""
+
+    def __init__(self, mqtt_pub: MQTTPublisher):
+        self.mqtt = mqtt_pub
+        self.known = set()       # devices that have topics in the broker
+        self.sent = {}           # topic -> last value, empty after a reconnect
+        self.connection = 0
+
+    def _send(self, key: str, value: Any, send) -> None:
+        if self.sent.get(key) != value:
+            send(value)
+            self.sent[key] = value
+
+    def publish(self, devices: Dict[str, Any], changes: list, controller: bool) -> None:
+        if not self.mqtt.connected:
+            return
+        if self.connection != self.mqtt.connections:
+            # Everything is sent again after a reconnect, a change must not get lost
+            self.connection = self.mqtt.connections
+            self.sent = {}
+        self._send('controller', int(controller), lambda v: self.mqtt.publish_summary('controller', v))
+        for alias in self.known - set(devices):
+            self.mqtt.clear_device(alias)
+            self.sent.pop('device/' + alias, None)
+        self.known = set(devices)
+
+        states = {alias: device['state'] for alias, device in devices.items()}
+        for alias, state in states.items():
+            if state != 'unknown':
+                self._send('device/' + alias, state,
+                           lambda v, a=alias: self.mqtt.publish_presence(a, v == 'present'))
+        for change in changes:
+            if change['new_state'] == 'present' and 'details' in change:
+                self.mqtt.publish_device_details(change['device_name'], change['details'])
+
+        # Values for the whole house, as soon as they are certain
+        count = sum(state == 'present' for state in states.values())
+        certain = bool(states) and 'unknown' not in states.values()
+        if count or certain:
+            self._send('anyone', int(count > 0), lambda v: self.mqtt.publish_summary('anyone', v))
+        if certain:
+            self._send('count', count, lambda v: self.mqtt.publish_summary('count', v))
+
+    def publish_controller(self, connected: bool) -> None:
+        if self.mqtt.connected:
+            self._send('controller', int(connected), lambda v: self.mqtt.publish_summary('controller', v))
+
+    def clear(self) -> None:
+        """Remove all topics, e.g. because the prefix has changed."""
+        if self.mqtt.connected:
+            for alias in self.known:
+                self.mqtt.clear_device(alias)
+            self.mqtt.clear_summary()
+
+def wait(seconds: float) -> None:
+    """Sleep, but react to a shutdown or new settings immediately."""
+    end_time = time.time() + seconds
+    while running and not reload_requested and time.time() < end_time:
+        time.sleep(0.5)
+
 def main():
     global running, reload_requested
     
@@ -158,27 +255,14 @@ def main():
     # Extract config values
     tracked_devices_raw = config.get('tracked_devices', [])
     tracked_devices = [d for d in tracked_devices_raw if d.get('enabled', True)]
-    poll_interval = config.get('poll_interval', 10)
-    absence_timeout = config.get('absence_timeout', 120)
+    poll_interval = number(config.get('poll_interval'), 10, MIN_POLL_INTERVAL)
+    absence_timeout = number(config.get('absence_timeout'), 120, 0)
     
     # Initialize components
-    unifi = UniFiAPI(
-        host=config.get('unifi_host', '192.168.1.1'),
-        port=config.get('unifi_port', 443),
-        username=config.get('unifi_user', ''),
-        password=config.get('unifi_password', ''),
-        site=config.get('unifi_site', 'default'),
-        verify_ssl=config.get('ssl_verify', False)
-    )
-    
+    unifi = create_unifi(config)
     mqtt_enabled = config.get('mqtt_enabled', True)
-    mqtt_pub = MQTTPublisher(prefix=config.get('mqtt_topic_prefix', 'unifi-presence'))
-    mqtt_pub.configure(
-        manual_host=config.get('mqtt_host', ''),
-        manual_port=config.get('mqtt_port', 0),
-        manual_user=config.get('mqtt_user', ''),
-        manual_password=config.get('mqtt_password', '')
-    )
+    mqtt_pub = create_mqtt(config)
+    publisher = StatePublisher(mqtt_pub)
     
     engine = PresenceEngine(absence_timeout=absence_timeout)
     
@@ -204,23 +288,28 @@ def main():
     while running:
         try:
             # Check for config changes on every cycle
-            try:
-                new_config = load_config(paths['LBPCONFIGDIR'])
-                if new_config and 'tracked_devices' in new_config:
-                    tracked_devices_raw = new_config.get('tracked_devices', [])
-                    tracked_devices = [d for d in tracked_devices_raw if d.get('enabled', True)]
-                    poll_interval = new_config.get('poll_interval', 10)
-                    absence_timeout = new_config.get('absence_timeout', 120)
-                    engine.set_timeout(absence_timeout)
+            reload_requested = False
+            new_config = load_config(paths['LBPCONFIGDIR'])
+            if new_config and new_config != config:
+                logger.info("Settings have changed")
+                tracked_devices = [d for d in new_config.get('tracked_devices', []) if d.get('enabled', True)]
+                poll_interval = number(new_config.get('poll_interval'), 10, MIN_POLL_INTERVAL)
+                absence_timeout = number(new_config.get('absence_timeout'), 120, 0)
+                engine.set_timeout(absence_timeout)
+                logger.setLevel(map_loxberry_loglevel(new_config.get('loglevel', 6)))
+                
+                if differs(config, new_config, UNIFI_KEYS):
+                    unifi.logout()
+                    unifi = create_unifi(new_config)
+                    retry_delay = 5
+                if differs(config, new_config, MQTT_KEYS):
+                    if config.get('mqtt_topic_prefix') != new_config.get('mqtt_topic_prefix'):
+                        publisher.clear()
+                    mqtt_pub.disconnect()
                     mqtt_enabled = new_config.get('mqtt_enabled', True)
-            except Exception as e:
-                logger.debug(f"Config refresh error: {e}")
-
-            if reload_requested:
-                logger.info("Explicit configuration reload requested via SIGHUP...")
-                lb_loglevel = config.get('loglevel', 6)
-                logger.setLevel(map_loxberry_loglevel(lb_loglevel))
-                reload_requested = False
+                    mqtt_pub = create_mqtt(new_config)
+                    publisher = StatePublisher(mqtt_pub)
+                config = new_config
 
             # Ensure MQTT connection
             if mqtt_enabled and not mqtt_pub.connected:
@@ -257,38 +346,36 @@ def main():
             changes = engine.update(tracked_devices, active_clients)
             
             # 5. Publish MQTT updates
-            if mqtt_enabled and mqtt_pub.connected:
-                for change in changes:
-                    alias = change['device_name']
-                    is_present = change['new_state'] == 'present'
-                    mqtt_pub.publish_presence(alias, is_present)
-                    if is_present and 'details' in change:
-                        mqtt_pub.publish_device_details(alias, change['details'])
+            status["controller_connected"] = True
+            if mqtt_enabled:
+                publisher.publish(engine.get_full_state(), changes, True)
                     
             # 6. Write Status File
             status["devices"] = engine.get_full_state()
             status["mqtt_connected"] = mqtt_pub.connected
             write_status(paths['LBPDATADIR'], status)
             
-            # Sleep until next poll interval, checking shutdown flag frequently
-            end_time = time.time() + poll_interval
-            while running and time.time() < end_time and not reload_requested:
-                time.sleep(0.5)
+            wait(poll_interval)
                 
         except UniFiAPIException as e:
             logger.error(f"UniFi API Error: {e}")
             status["controller_connected"] = False
+            engine.interrupt()
             unifi.logged_in = False
             unifi.cookie_jar.clear()  # Force re-login
+            if mqtt_enabled:
+                publisher.publish_controller(False)
+            status["mqtt_connected"] = mqtt_pub.connected
+            write_status(paths['LBPDATADIR'], status)
             
             # Exponential backoff
             logger.info(f"Waiting {retry_delay}s before retry...")
-            time.sleep(retry_delay)
+            wait(retry_delay)
             retry_delay = min(retry_delay * 2, max_retry_delay)
             
         except Exception as e:
             logger.error(f"Unexpected error in main loop: {e}", exc_info=True)
-            time.sleep(5) # Prevent tight loop on crash
+            wait(5) # Prevent tight loop on crash
             
     # Shutdown sequence
     logger.info("Shutting down daemon gracefully...")

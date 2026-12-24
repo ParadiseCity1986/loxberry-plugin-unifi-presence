@@ -25,7 +25,8 @@ mkdir -p "$DATA_DIR" "$LOG_DIR"
 is_running() {
     if [ -f "$PID_FILE" ]; then
         PID=$(cat "$PID_FILE" 2>/dev/null)
-        if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
+        # After a power failure the old number may belong to another program
+        if [ -n "$PID" ] && tr '\0' ' ' < "/proc/$PID/cmdline" 2>/dev/null | grep -qF "$DAEMON_SCRIPT"; then
             return 0
         fi
     fi
@@ -73,7 +74,7 @@ stop() {
     
     if [ -f "$PID_FILE" ]; then
         PID=$(cat "$PID_FILE" 2>/dev/null)
-        if [ -n "$PID" ]; then
+        if is_running; then
             kill -TERM "$PID" 2>/dev/null
         fi
     fi

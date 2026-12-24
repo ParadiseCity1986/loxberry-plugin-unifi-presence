@@ -1,11 +1,10 @@
 #!/bin/bash
 # postinstall.sh - Runs AFTER files have been deployed
-# Arguments: $1=TEMPDIR $2=LBHOMEDIR $3=PLUGINNAME $4=VERSION $5=TEMPSUB $6=UPGRADE_FLAG
+# Arguments: $1=name of the temp folder $2=NAME $3=FOLDER $4=VERSION $5=LBHOMEDIR $6=full path of the temp folder
 
-LBHOMEDIR=$2
 PLUGINNAME=$3
 VERSION=$4
-UPGRADE_FLAG=$6
+LBHOMEDIR=$5
 
 echo "<INFO> Starting postinstall for $PLUGINNAME v$VERSION..."
 
