@@ -48,6 +48,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save'])) {
 
     file_put_contents($configfile, json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
     
+    // The MQTT Gateway of the LoxBerry subscribes to the topics in this file
+    $prefix = trim($config['mqtt_topic_prefix']) !== '' ? trim($config['mqtt_topic_prefix']) : 'unifi-presence';
+    file_put_contents(LBPCONFIGDIR . "/mqtt_subscriptions.cfg", $prefix . "/#\n");
+
     // Notify running daemon to reload
     $pidfile = LBPDATADIR . "/daemon.pid";
     if (file_exists($pidfile)) {
