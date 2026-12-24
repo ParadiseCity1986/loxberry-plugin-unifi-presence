@@ -2,6 +2,7 @@
 import json
 import logging
 import os
+import time
 import paho.mqtt.client as mqtt
 from typing import Dict, Any, Optional
 
@@ -119,8 +120,10 @@ class MQTTPublisher:
             info = self.publish_status("offline")
             try:
                 # Without waiting the message is lost, and a clean disconnect does not trigger the last will
-                if info and self.connected:
-                    info.wait_for_publish(timeout=2)
+                # (wait_for_publish() has no timeout in the paho-mqtt of Debian 11)
+                end_time = time.time() + 2
+                while info and self.connected and not info.is_published() and time.time() < end_time:
+                    time.sleep(0.05)
             except (ValueError, RuntimeError) as e:
                 self.logger.debug(f"Could not wait for the last message: {e}")
             self.client.disconnect()
